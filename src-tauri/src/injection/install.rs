@@ -27,11 +27,11 @@ impl D2Injector {
 
         // GetString injection (D2Lang_GetStringById)
         // From D2Stats.au3:2800-2806 — calls D2Lang.dll+0x9450 by absolute address.
-        //   D2Client.dll+CDE10 - 8B CB                 - mov ecx,ebx        ; iNameID
-        //   D2Client.dll+CDE12 - 31 C0                 - xor eax,eax
-        //   D2Client.dll+CDE14 - BB *                  - mov ebx,D2Lang+0x9450
-        //   D2Client.dll+CDE19 - FF D3                 - call ebx
-        //   D2Client.dll+CDE1B - C3                    - ret
+        //   INJECT_BASE+10 - 8B CB                 - mov ecx,ebx        ; iNameID
+        //   INJECT_BASE+12 - 31 C0                 - xor eax,eax
+        //   INJECT_BASE+14 - BB *                  - mov ebx,D2Lang+0x9450
+        //   INJECT_BASE+19 - FF D3                 - call ebx
+        //   INJECT_BASE+1B - C3                    - ret
         let get_string_target = (d2_lang + d2lang::GET_STRING_BY_ID) as u32;
         let mut get_string_code: Vec<u8> = vec![0x8B, 0xCB, 0x31, 0xC0, 0xBB];
         get_string_code.extend_from_slice(&swap_endian(get_string_target));
@@ -55,14 +55,14 @@ impl D2Injector {
         process.write_buffer(self.inject_get_item_name, &get_name_code)?;
 
         // GetItemStat injection
-        // D2Client.dll+CDE40 - 57                    - push edi
-        // D2Client.dll+CDE41 - BF *                  - mov edi,D2Client.dll+CDEF0 (string addr)
-        // D2Client.dll+CDE43 - 6A 00                 - push 00
-        // D2Client.dll+CDE45 - 6A 01                 - push 01
-        // D2Client.dll+CDE47 - 53                    - push ebx (pUnit)
-        // D2Client.dll+CDE4B - E8 *                  - call D2Client.dll+560B0 (GetItemStat)
-        // D2Client.dll+CDE50 - 5F                    - pop edi
-        // D2Client.dll+CDE51 - C3                    - ret
+        // INJECT_BASE+40 - 57                    - push edi
+        // INJECT_BASE+41 - BF *                  - mov edi,string_addr
+        // INJECT_BASE+43 - 6A 00                 - push 00
+        // INJECT_BASE+45 - 6A 01                 - push 01
+        // INJECT_BASE+47 - 53                    - push ebx (pUnit)
+        // INJECT_BASE+4B - E8 *                  - call D2Client.dll+560B0 (GetItemStat)
+        // INJECT_BASE+50 - 5F                    - pop edi
+        // INJECT_BASE+51 - C3                    - ret
         //
         // NOTE: The relative offset must match the original AutoIt injection:
         //   iIDWNTT = (D2Client+0x560B0) - (D2Client+0xCDE4E)
