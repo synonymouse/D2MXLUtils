@@ -23,7 +23,7 @@ pub fn remote_thread(
 // `string_buffer`/`params_buffer` need a real allocation the same way
 // `VirtualAllocEx` provides one on Windows — scavenging `D2Client.dll`'s
 // padding turned out to be unsafe past a couple hundred bytes (empirically,
-// only `INJECT_BASE+0x0..0x200` is genuinely free; further offsets contain
+// only `INJECT_BASE+0x0..0x100` is genuinely free; further offsets contain
 // real data). Linux has no direct `VirtualAllocEx` equivalent reachable
 // without code already running in the target, so we get one the way any
 // native Linux injector would: write a tiny hand-built `mmap2` syscall stub

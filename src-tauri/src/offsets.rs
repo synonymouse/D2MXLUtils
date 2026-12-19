@@ -12,8 +12,10 @@ pub mod d2client {
     /// No-pickup flag (byte)
     pub const NO_PICKUP_FLAG: usize = 0x11C2F0;
 
-    /// Base address for code injection area
-    pub const INJECT_BASE: usize = 0xCDE00;
+    /// Base address for code injection area, in the zero padding between the
+    /// end of `.text` and `0xCE000`. Starts behind the stubs D2Stats writes to
+    /// `0xCDE00..0xCDE66`.
+    pub const INJECT_BASE: usize = 0xCDF00;
 
     /// Pointer to the current `AutomapLayer` (dword → AutomapLayer*). NULL
     /// outside of gameplay (loading screens, main menu). See
@@ -38,7 +40,7 @@ pub mod d2client {
         /// syscall stub (~40 bytes), used once per `D2Injector::new` to
         /// allocate real `string_buffer`/`params_buffer` scratch pages —
         /// the Linux analog of `VirtualAllocEx`. Empirically confirmed free
-        /// (all-zero for the surrounding 512 bytes on a live process) —
+        /// (all-zero up to `0xCE000` on a live process) —
         /// see `process/live_probe.rs`'s `find_free_padding_runs` test.
         /// Placed comfortably past `NEW_AUTOMAP_CELL`'s 6-byte stub (ends
         /// `+0x76`).

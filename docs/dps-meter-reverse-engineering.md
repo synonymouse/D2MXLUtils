@@ -195,7 +195,7 @@ pub mod stat_list {
 | `PLAYER_UNIT` | `0x11BBFC` | Pointer to player UnitAny |
 | `MERCENARY_UNIT` | `0x10A80C` | |
 | `NO_PICKUP_FLAG` | `0x11C2F0` | |
-| `INJECT_BASE` | `0xCDE00` | Code-injection scratch area for existing GetStringById path |
+| `INJECT_BASE` | `0xCDF00` | Code-injection scratch area for existing GetStringById path |
 | `AUTOMAP_LAYER` | `0x11C1C4` | |
 | `func::PRINT_STRING` | `0x7D850` | |
 | `func::GET_ITEM_NAME` | `0x914F0` | |
