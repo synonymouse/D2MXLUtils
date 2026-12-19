@@ -13,11 +13,16 @@ fn attach_hint(e: impl std::fmt::Display) -> String {
 
 fn attach_and_wait(tid: Pid) -> Result<(), String> {
     ptrace::attach(tid).map_err(attach_hint)?;
-    match waitpid(tid, None) {
-        Ok(WaitStatus::Stopped(_, _)) => Ok(()),
-        other => {
-            let _ = ptrace::detach(tid, None);
-            Err(format!("unexpected wait status after attach: {:?}", other))
+    loop {
+        match waitpid(tid, None) {
+            Ok(WaitStatus::Stopped(_, Signal::SIGSTOP)) => return Ok(()),
+            // A signal of the target's own came first. Deliver it, the
+            // `SIGSTOP` of the attach is still pending.
+            Ok(WaitStatus::Stopped(_, sig)) if ptrace::cont(tid, sig).is_ok() => {}
+            other => {
+                let _ = ptrace::detach(tid, None);
+                return Err(format!("unexpected wait status after attach: {:?}", other));
+            }
         }
     }
 }
@@ -153,6 +158,11 @@ const ATTACH_RETRY_LIMIT: u32 = 100;
 /// holding the return value the callee set before `ret`. Restore the
 /// original registers exactly and detach, even on an error path.
 ///
+/// Signals that arrive during the call are held back and sent again after
+/// the registers are restored. Wine wakes a thread with `SIGUSR1` to run
+/// `CreateRemoteThread` of another process, which waits forever if the
+/// signal gets lost.
+///
 /// Empirically (see `process::live_probe::minimal_int3_hijack`),
 /// `PTRACE_ATTACH` can catch a thread mid-syscall (deep in libc/vdso,
 /// e.g. blocked in `futex`/`poll`) — forcing a new `rip` in that state
@@ -201,6 +211,7 @@ pub fn call_remote(pid: u32, func_addr: usize, param: usize) -> Result<u32, Stri
         found.ok_or_else(|| "gave up waiting for target thread to leave a syscall".to_string())?
     };
 
+    let mut held_signals = Vec::new();
     let result = (|| -> Result<u32, String> {
         let mut call_regs = orig_regs;
         call_regs.rip = func_addr as u64;
@@ -214,24 +225,46 @@ pub fn call_remote(pid: u32, func_addr: usize, param: usize) -> Result<u32, Stri
 
         poke_write_attached(tid, new_esp as usize, &FAKE_RETURN.to_le_bytes())?;
         setregs(tid, &call_regs)?;
-        ptrace::cont(tid, None).map_err(|e| format!("PTRACE_CONT failed: {}", e))?;
 
-        match waitpid(tid, None) {
-            Ok(WaitStatus::Stopped(_, sig)) if sig == Signal::SIGSEGV || sig == Signal::SIGTRAP => {
-                let result_regs = getregs(tid)?;
-                Ok(result_regs.rax as u32)
+        loop {
+            ptrace::cont(tid, None).map_err(|e| format!("PTRACE_CONT failed: {}", e))?;
+            match waitpid(tid, None) {
+                Ok(WaitStatus::Stopped(_, sig))
+                    if sig == Signal::SIGSEGV || sig == Signal::SIGTRAP =>
+                {
+                    let result_regs = getregs(tid)?;
+                    return Ok(result_regs.rax as u32);
+                }
+                // A fault would only run again, so it ends the call below.
+                Ok(WaitStatus::Stopped(_, sig))
+                    if !matches!(
+                        sig,
+                        Signal::SIGILL | Signal::SIGBUS | Signal::SIGFPE | Signal::SIGSYS
+                    ) =>
+                {
+                    held_signals.push(sig)
+                }
+                other => {
+                    return Err(format!(
+                        "unexpected wait status after remote call: {:?}",
+                        other
+                    ))
+                }
             }
-            other => Err(format!(
-                "unexpected wait status after remote call: {:?}",
-                other
-            )),
         }
     })();
 
     // Restore exactly, unconditionally — even if the call above failed
     // partway through (e.g. timed out mid-flight).
     let _ = setregs(tid, &orig_regs);
+    for sig in held_signals {
+        unsafe { libc::syscall(libc::SYS_tgkill, pid, tid.as_raw(), sig as i32) };
+    }
     let _ = ptrace::detach(tid, None);
 
     result
 }
+
+#[cfg(test)]
+#[path = "linux_ptrace_tests.rs"]
+mod tests;
