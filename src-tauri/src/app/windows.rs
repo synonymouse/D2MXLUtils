@@ -83,6 +83,9 @@ pub(crate) fn set_overlay_interactive(
     #[cfg(not(target_os = "linux"))]
     let should_focus = active && keyboard_active;
     if should_focus {
+        #[cfg(target_os = "linux")]
+        focus_overlay_linux();
+        #[cfg(not(target_os = "linux"))]
         if let Some(overlay) = app.get_webview_window("overlay") {
             if let Err(e) = overlay.set_focus() {
                 log_error(&format!("Failed to focus overlay window: {}", e));
@@ -283,9 +286,7 @@ fn sync_overlay_with_game_impl_linux(app: &AppHandle) -> Result<(), String> {
             // the WM treats the user's next click as "just activate the
             // window" and swallows it instead of delivering it as a drag
             // start.
-            if let Err(e) = overlay.set_focus() {
-                log_error(&format!("Failed to focus overlay window on reshow: {}", e));
-            }
+            focus_overlay_linux();
         } else if running {
             // `set_focusable(false)` above is meant to stop the WM from
             // handing the newly-mapped overlay focus in the first place,
@@ -320,6 +321,46 @@ fn sync_overlay_with_game_impl_linux(app: &AppHandle) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Focus the overlay window through the window manager.
+///
+/// `WebviewWindow::set_focus` sends the time of the last input this process
+/// got. The hotkeys are polled and leave no such input, so the time is older
+/// than the last key press in the game, and a window manager with focus
+/// stealing prevention (Mutter) refuses the request.
+///
+/// Runs on its own thread, since showing the window and making it focusable
+/// only take effect once the main thread is back in its event loop. Unlike
+/// `linux_activate_window_by_title_confirmed`, it stops when the panel closes,
+/// so it does not take the focus back from the game, and waits longer for a
+/// window that is still being shown.
+#[cfg(target_os = "linux")]
+fn focus_overlay_linux() {
+    const MAX_ATTEMPTS: u32 = 20;
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(15);
+
+    // Without the game, the overlay stays hidden.
+    if !is_diablo2_running() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let title = overlay_window_spec(OverlayWindowKind::Edit).title;
+        let mut error = format!("not focused after {} attempts", MAX_ATTEMPTS);
+        for _ in 0..MAX_ATTEMPTS {
+            if OVERLAY_CLICK_THROUGH.load(Ordering::SeqCst) {
+                return;
+            }
+            if let Err(e) = crate::process::linux_activate_window_by_title(title) {
+                error = e;
+            }
+            std::thread::sleep(RETRY_DELAY);
+            if crate::process::linux_is_window_focused_by_title(title).unwrap_or(false) {
+                return;
+            }
+        }
+        log_error(&format!("Failed to focus overlay window: {}", error));
+    });
 }
 
 #[cfg(target_os = "linux")]
